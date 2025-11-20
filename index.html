@@ -1,49 +1,189 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-    <title>Pothole Location Auto Detect</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        body { font-family: Arial; padding: 20px; }
-        #status { margin-top: 20px; font-size: 16px; }
-    </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pothole Reporter — Capture Location</title>
+
+  <!-- App icon (session file path included) -->
+  <link rel="icon" href="/mnt/data/A_flat-design_app_icon_in_a_digital_vector_illustr.png" />
+
+  <style>
+    :root { --brand:#0b74de; --card-bg:#fff; --muted:#666; --radius:12px; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial; padding:18px; background:#f5f7fb; color:#111; }
+    .card { background:var(--card-bg); border-radius:var(--radius); box-shadow:0 6px 18px rgba(12,24,40,0.06); padding:14px; margin:12px 0; }
+    h1 { margin:0 0 6px 0; font-size:20px; }
+    p.muted { margin:6px 0 0 0; color:var(--muted); font-size:14px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    button { font-size:16px; padding:10px 14px; border-radius:10px; border:0; background:var(--brand); color:white; }
+    .ghost { background:transparent; border:1px solid #ddd; color:#333; }
+    .small { font-size:13px; color:#444; margin-top:8px; }
+    .coords { font-family: monospace; color:#0b74de; }
+    .muted { color:#555; font-size:14px; }
+    a { color:var(--brand); word-break:break-all; }
+    .icon { width:56px; height:56px; border-radius:10px; object-fit:cover; margin-right:10px; }
+    .flex { display:flex; align-items:center; }
+  </style>
 </head>
-
 <body>
-    <h2>Auto Detecting Location...</h2>
-    <p>Please wait while we capture your GPS location.</p>
 
-    <div id="status">Getting coordinates...</div>
+  <div class="card flex">
+    <img class="icon" src="/mnt/data/A_flat-design_app_icon_in_a_digital_vector_illustr.png" alt="App icon">
+    <div>
+      <h1>Pothole Reporter — Capture Location</h1>
+      <p class="muted">Allow location access. We'll open the report form with your coordinates pre-filled.</p>
+      <div id="status" class="small">Status: waiting for location…</div>
+    </div>
+  </div>
 
-    <script>
-        function openFormWithLocation(lat, lon) {
-            // Your final auto-fill Google Form URL
-            const prefillURL =
-                "https://docs.google.com/forms/d/e/1FAIpQLSdXyPeVCQY1vdqBehvDHpiBjCS7lqt5zEoRsWKhJcdQIo9Obw/viewform?usp=pp_url&entry.1782070688="
-                + lat + "," + lon;
+  <div id="info" class="card" style="display:none;">
+    <div><strong>Coordinates:</strong> <span id="coords" class="coords"></span></div>
+    <div class="small">Accuracy: <span id="accuracy"></span> meters</div>
+    <div style="margin-top:8px;">
+      <a id="mapsLink" href="#" target="_blank">View on Google Maps</a>
+    </div>
 
-            window.location.href = prefillURL;
-        }
+    <div style="margin-top:12px;" class="row">
+      <button id="openFormBtn">Open Pre-filled Form</button>
+      <button id="copyBtn" class="ghost">Copy Coordinates</button>
+      <button id="retryBtn" class="ghost">Retry GPS</button>
+    </div>
 
-        function onSuccess(pos) {
-            const lat = pos.coords.latitude.toFixed(6);
-            const lon = pos.coords.longitude.toFixed(6);
+    <div class="small" style="margin-top:8px;">
+      If the form doesn't open, attach the photo in the "Upload Photo" field and submit manually.
+    </div>
+  </div>
 
-            document.getElementById("status").innerHTML =
-                "Location detected: " + lat + ", " + lon + "<br>Opening form...";
+  <div id="actions" class="card">
+    <div style="margin-bottom:8px;">
+      <button id="getLocationBtn">Get Location Now</button>
+    </div>
+    <div style="margin-top:6px;">
+      <button id="manualBtn" class="ghost">Enter Location Manually</button>
+    </div>
+    <div class="small" style="margin-top:8px;">
+      If the browser blocks location access, tap <strong>Enter Location Manually</strong> and paste coordinates (lat,lon).
+    </div>
+  </div>
 
-            openFormWithLocation(lat, lon);
-        }
+<script>
+  // ================== CONFIG: your prefilled Google Form template (must contain __LATLON__) ==================
+  // You previously provided:
+  const PREFILLED_FORM_URL_TEMPLATE = "https://docs.google.com/forms/d/e/1FAIpQLSdXyPeVCQY1vdqBehvDHpiBjCS7lqt5zEoRsWKhJcdQIo9Obw/viewform?usp=pp_url&entry.1782070688=__LATLON__";
+  // =========================================================================================================
 
-        function onError() {
-            document.getElementById("status").innerHTML =
-                "Failed to get GPS. Please enable location and reload.";
-        }
+  const statusEl = document.getElementById('status');
+  const infoEl = document.getElementById('info');
+  const coordsEl = document.getElementById('coords');
+  const accuracyEl = document.getElementById('accuracy');
+  const mapsLinkEl = document.getElementById('mapsLink');
+  const openFormBtn = document.getElementById('openFormBtn');
+  const getLocationBtn = document.getElementById('getLocationBtn');
+  const manualBtn = document.getElementById('manualBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const retryBtn = document.getElementById('retryBtn');
 
-        navigator.geolocation.getCurrentPosition(onSuccess, onError, {
-            enableHighAccuracy: true
-        });
-    </script>
+  function updateStatus(text) { statusEl.textContent = "Status: " + text; }
+
+  function prepareUI(lat, lon, accuracy) {
+    infoEl.style.display = 'block';
+    coordsEl.textContent = lat.toFixed(6) + ", " + lon.toFixed(6);
+    accuracyEl.textContent = Math.round(accuracy || 0);
+    const mapsUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(lat + "," + lon);
+    mapsLinkEl.href = mapsUrl;
+    mapsLinkEl.textContent = "View on Google Maps";
+
+    openFormBtn.onclick = function () {
+      redirectToPrefilledForm(lat, lon);
+    };
+    copyBtn.onclick = async function () {
+      const txt = lat.toFixed(6) + "," + lon.toFixed(6);
+      try {
+        await navigator.clipboard.writeText(txt);
+        alert("Coordinates copied: " + txt);
+      } catch (e) {
+        prompt("Copy coordinates:", txt);
+      }
+    };
+    retryBtn.onclick = function () {
+      requestLocation(true);
+    };
+  }
+
+  function redirectToPrefilledForm(lat, lon) {
+    if (!PREFILLED_FORM_URL_TEMPLATE || PREFILLED_FORM_URL_TEMPLATE.indexOf("__LATLON__") === -1) {
+      alert("Form template is not configured correctly. It must contain the token __LATLON__.");
+      return;
+    }
+    const latlon = lat.toFixed(6) + "," + lon.toFixed(6);
+    // encode for URL safety
+    const filled = PREFILLED_FORM_URL_TEMPLATE.replace(/__LATLON__/g, encodeURIComponent(latlon));
+    // Instant redirect (same tab)
+    window.location.href = filled;
+  }
+
+  function onLocationSuccess(position) {
+    const lat = position.coords.latitude;
+    const lon = position.coords.longitude;
+    const accuracy = position.coords.accuracy;
+    updateStatus("Location captured");
+    prepareUI(lat, lon, accuracy);
+
+    // === AUTO REDIRECT ON SUCCESS (INSTANT) ===
+    try {
+      redirectToPrefilledForm(lat, lon);
+    } catch (e) {
+      // fallback: show UI (rare)
+      console.error(e);
+      updateStatus("Ready — tap 'Open Pre-filled Form'");
+    }
+  }
+
+  function onLocationError(err) {
+    console.warn("Geolocation error:", err);
+    updateStatus("Unable to get location: " + (err.message || "permission denied"));
+    alert("Could not get your location. You can tap 'Get Location Now' or use 'Enter Location Manually'.");
+    // show UI so user can retry or enter manually
+    infoEl.style.display = 'none';
+  }
+
+  function requestLocation(silent) {
+    updateStatus("Requesting device location...");
+    if (!navigator.geolocation) {
+      updateStatus("Geolocation not supported.");
+      alert("Geolocation is not supported by this browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(onLocationSuccess, onLocationError, {
+      enableHighAccuracy: true,
+      timeout: 20000,
+      maximumAge: 0
+    });
+  }
+
+  // manual entry fallback
+  manualBtn.addEventListener('click', function () {
+    const manual = prompt("Enter coordinates as: latitude,longitude  (e.g. 19.076090,72.877426)");
+    if (!manual) return;
+    const parts = manual.split(',');
+    if (parts.length < 2) { alert("Invalid format. Use: latitude,longitude"); return; }
+    const lat = parseFloat(parts[0].trim());
+    const lon = parseFloat(parts[1].trim());
+    if (isNaN(lat) || isNaN(lon)) { alert("Invalid numbers."); return; }
+    updateStatus("Manual location entered");
+    prepareUI(lat, lon, 0);
+    // don't auto-redirect on manual entry — let user click Open
+  });
+
+  getLocationBtn.addEventListener('click', function () {
+    requestLocation(false);
+  });
+
+  // Try auto-get on load (silent prompt may appear)
+  window.addEventListener('load', function () {
+    requestLocation(true);
+  });
+</script>
 
 </body>
 </html>
